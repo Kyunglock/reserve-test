@@ -17,9 +17,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW = os.path.join(ROOT, "results", "raw")
-SUMMARY = os.path.join(ROOT, "results", "summary")
-GRAPHS = os.path.join(ROOT, "results", "graphs")
+SUFFIX = os.environ.get("RESULTS_SUFFIX", "")   # bench.py 와 같은 값. 예: _pool20
+RAW = os.path.join(ROOT, "results", "raw" + SUFFIX)
+SUMMARY = os.path.join(ROOT, "results", "summary" + SUFFIX)
+GRAPHS = os.path.join(ROOT, "results", "graphs" + SUFFIX)
 
 KEYS = ["suite", "was", "config", "strategy", "traffic", "users", "reqs_per_user", "mode",
         "capacity", "prefilled", "vus", "duration_s", "courses"]
@@ -314,11 +315,28 @@ def graph_perf(summaries):
     finish(fig, list(axes[0]), "perf_latency.png", "Sustained load: response time percentiles", NOTE)
 
 
+def graph_perf_closed(summary):
+    if not summary:
+        return
+    configs = list(CONFIG_STYLE)
+    panels = (("tps_total", "requests answered / s"), ("lat_p95_ms", "p95 response time (ms)"),
+              ("db_access_requests", "requests that reached the DB"),
+              ("db_lock_wait_total_ms", "InnoDB row lock wait, summed (ms)"))
+    fig, axes = plt.subplots(1, 4, figsize=(17, 4.4))
+    for ax, (metric, ylabel) in zip(axes, panels):
+        grouped_bars(ax, ["3 WAS"], configs,
+                     lambda c, s, m=metric: (find(summary, config=s) or {}).get(m),
+                     CONFIG_STYLE, ylabel, ylabel)
+    finish(fig, list(axes), "perf_closed.png",
+           "Sustained load on a course that is already full (100 VUs, 20 s): effect of the closed-course cache",
+           NOTE + " All responses are rejections (course full).")
+
+
 def main():
     os.makedirs(SUMMARY, exist_ok=True)
     os.makedirs(GRAPHS, exist_ok=True)
     summaries = {}
-    for suite in ("traffic_a", "traffic_b", "oversell", "dup_strategy", "perf", "perf_hot"):
+    for suite in ("traffic_a", "traffic_b", "oversell", "dup_strategy", "perf", "perf_hot", "perf_closed"):
         summaries[suite] = summarize(load(suite))
         write_summary(suite, summaries[suite])
     write_reduction("traffic_a", summaries["traffic_a"])
@@ -327,6 +345,7 @@ def main():
     graph_traffic_b(summaries["traffic_b"])
     graph_oversell(summaries["oversell"])
     graph_perf(summaries)
+    graph_perf_closed(summaries["perf_closed"])
 
 
 if __name__ == "__main__":

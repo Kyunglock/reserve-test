@@ -24,7 +24,8 @@ import urllib.request
 import pymysql
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW_DIR = os.path.join(ROOT, "results", "raw")
+# RESULTS_SUFFIX: 설정을 바꿔 다시 측정할 때 결과를 별도 디렉터리(results/raw<suffix>)에 저장한다. 예: _pool20
+RAW_DIR = os.path.join(ROOT, "results", "raw" + os.environ.get("RESULTS_SUFFIX", ""))
 TMP_DIR = os.path.join(ROOT, "results", "tmp")
 
 WAS_PORTS = {"was1": 18091, "was2": 18092, "was3": 18093}
