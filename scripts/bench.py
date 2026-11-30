@@ -402,6 +402,10 @@ def log(suite, i, n, row, extra=""):
 
 def run_cells(suite, key_cols, cells, runner):
     res = Results(suite, key_cols)
+    # ONLY_WAS: 해당 WAS 수의 조건만 실행한다(구성마다 WAS 를 다른 설정으로 기동해야 할 때).
+    only_was = os.environ.get("ONLY_WAS")
+    if only_was:
+        cells = [c for c in cells if str(c["was"]) == only_was]
     plan = [dict(c, rep=rep) for rep in range(1, REPS + 1) for c in cells]
     for i, key in enumerate(plan, 1):
         key = {"suite": suite, **key}
