@@ -13,6 +13,8 @@ const DURATION = __ENV.DURATION || '30s';
 const COURSES = parseInt(__ENV.COURSES || '20');
 const COURSE_BASE = parseInt(__ENV.COURSE_BASE || '101');
 const ID_OFFSET = parseInt(__ENV.ID_OFFSET || '1000000');
+// 지정하면 각 VU 가 한 번만 로그인한 뒤 이 강좌 하나에만 계속 요청한다(마감 강좌 지속 부하).
+const FIXED_COURSE = __ENV.FIXED_COURSE || '';
 
 export const options = {
     scenarios: {
@@ -27,6 +29,14 @@ let idx = COURSES;   // 첫 반복에서 로그인하도록
 
 export default function () {
     const vu = exec.vu.idInTest;
+    if (FIXED_COURSE) {
+        if (generation === 0) {
+            if (!login(ID_OFFSET + vu)) return;
+            generation = 1;
+        }
+        record(http.post(enrollUrl(FIXED_COURSE), null));
+        return;
+    }
     if (idx >= COURSES) {
         generation++;
         idx = 0;

@@ -359,10 +359,13 @@ def burst_once(key, capacity, prefill=0, late_users=0):
     return row
 
 
-def perf_once(key, vus, duration_s, courses):
-    reset_db()
+def perf_once(key, vus, duration_s, courses, closed=False):
+    """지속 부하 1회. closed=True 면 대상 강좌를 100/100 으로 채워 두고 그 강좌에만 요청한다."""
+    reset_db(capacity=100, prefill=100 if closed else 0)
     set_config(key["strategy"], key["traffic"])
     env = {"BASE_URL": LB_INTERNAL[key["was"]], "VUS": vus, "DURATION": f"{duration_s}s", "COURSES": courses}
+    if closed:
+        env["FIXED_COURSE"] = BURST_COURSE
     before = snapshot()
     k6 = run_k6("perf.js", env, "perf")
     after = snapshot()
@@ -524,12 +527,22 @@ def suite_rollback():
         w.writerows(rows)
 
 
+def suite_perf_closed():
+    """지속 부하: 이미 마감된 강좌(100/100)에 100명이 계속 요청. 마감 캐시 유무에 따른 처리량·응답시간 비교."""
+    vus = int(os.environ.get("PERF_VUS", "100"))
+    duration = int(os.environ.get("PERF_DURATION", "20"))
+    cells = [dict(was=3, config=label, strategy=strategy, traffic=traffic)
+             for traffic, strategy, label in TRAFFIC_CONFIGS]
+    run_cells("perf_closed", PERF_KEYS, cells, lambda k: perf_once(k, vus, duration, 1, closed=True))
+
+
 SUITES = {
     "rollback": suite_rollback,
     "oversell": suite_oversell,
     "dup_strategy": suite_dup_strategy,
     "perf": suite_perf,
     "perf_hot": suite_perf_hot,
+    "perf_closed": suite_perf_closed,
     "traffic_b": suite_traffic_b,
     "traffic_a": suite_traffic_a,
 }
