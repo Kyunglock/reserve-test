@@ -1,0 +1,31 @@
+server:
+  port: 8080
+  servlet:
+    session:
+      timeout: 2m          # 부하 테스트 세션이 누적되지 않도록 짧게 유지
+spring:
+  application:
+    name: enroll-bench
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/enroll?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DB_USER:enroll}
+    password: ${DB_PASSWORD:enroll}
+    hikari:
+      maximum-pool-size: ${HIKARI_MAX_POOL:1000}
+      minimum-idle: ${HIKARI_MIN_IDLE:1000}     # HikariCP 기본 동작(= maximum-pool-size, 고정 크기 풀)
+      connection-timeout: 30000
+      transaction-isolation: TRANSACTION_REPEATABLE_READ
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
+  metrics:
+    tags:
+      instance: ${INSTANCE_NAME:local}
+bench:
+  strategy: ${ENROLL_STRATEGY:ATOMIC}          # SELECT_UPDATE | PESSIMISTIC | OPTIMISTIC | ATOMIC
+  traffic: ${ENROLL_TRAFFIC:CAFFEINE}          # LEGACY | CAFFEINE | OFF
+  optimistic-max-retries: ${OPTIMISTIC_MAX_RETRIES:3}
+  dedupe-ttl-seconds: ${DEDUPE_TTL_SECONDS:600}
+  closed-ttl-seconds: ${CLOSED_TTL_SECONDS:30}

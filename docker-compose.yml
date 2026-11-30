@@ -1,0 +1,106 @@
+# 수강신청 동시성/트래픽 벤치마크 환경 (로컬 전용, 운영 자원과 연결되지 않음)
+name: enroll-bench
+
+x-was: &was
+  build: ./app
+  image: enroll-bench-app:local
+  depends_on:
+    mysql:
+      condition: service_healthy
+  cpus: ${WAS_CPUS:-0.7}
+  mem_limit: ${WAS_MEM:-1g}
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+    interval: 3s
+    timeout: 3s
+    retries: 40
+
+x-was-env: &was-env
+  DB_URL: jdbc:mysql://mysql:3306/enroll?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+  DB_USER: enroll
+  DB_PASSWORD: enroll
+  HIKARI_MAX_POOL: ${HIKARI_MAX_POOL:-1000}
+  HIKARI_MIN_IDLE: ${HIKARI_MIN_IDLE:-1000}
+  OPTIMISTIC_MAX_RETRIES: ${OPTIMISTIC_MAX_RETRIES:-3}
+  DEDUPE_TTL_SECONDS: ${DEDUPE_TTL_SECONDS:-600}
+  CLOSED_TTL_SECONDS: ${CLOSED_TTL_SECONDS:-30}
+  JAVA_OPTS: ${WAS_JAVA_OPTS:--Xms512m -Xmx512m}
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: enroll
+      MYSQL_USER: enroll
+      MYSQL_PASSWORD: enroll
+    volumes:
+      - ./infra/mysql/my.cnf:/etc/mysql/conf.d/bench.cnf:ro
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    ports:
+      - "127.0.0.1:13306:3306"
+    cpus: ${DB_CPUS:-1.0}
+    mem_limit: ${DB_MEM:-3g}
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -uenroll -penroll -e 'SELECT 1 FROM enroll.course LIMIT 1' >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  was1:
+    <<: *was
+    environment:
+      <<: *was-env
+      INSTANCE_NAME: was1
+    ports:
+      - "127.0.0.1:18091:8080"
+  was2:
+    <<: *was
+    environment:
+      <<: *was-env
+      INSTANCE_NAME: was2
+    ports:
+      - "127.0.0.1:18092:8080"
+  was3:
+    <<: *was
+    environment:
+      <<: *was-env
+      INSTANCE_NAME: was3
+    ports:
+      - "127.0.0.1:18093:8080"
+
+  # :8080 → WAS 3대(라운드 로빈 + 쿠키 기반 스티키 세션), :8081 → WAS 1대
+  lb:
+    image: haproxy:2.9-alpine
+    volumes:
+      - ./infra/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      was1: { condition: service_healthy }
+      was2: { condition: service_healthy }
+      was3: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:18081:8081"
+    cpus: ${LB_CPUS:-0.3}
+    mem_limit: 256m
+
+  # 부하 발생기. 실행 스크립트가 docker exec 로 k6 run 을 호출한다.
+  k6:
+    image: grafana/k6:0.54.0
+    user: "0"
+    entrypoint: ["sleep", "infinity"]
+    volumes:
+      - ./k6:/scripts:ro
+      - ./results:/results
+    depends_on:
+      - lb
+
+  # 선택 사항: 시계열 관찰용. docker compose --profile monitoring up -d
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    profiles: ["monitoring"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:19090:9090"

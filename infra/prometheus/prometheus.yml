@@ -1,0 +1,7 @@
+global:
+  scrape_interval: 1s
+scrape_configs:
+  - job_name: enroll-was
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["was1:8080", "was2:8080", "was3:8080"]

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수강신청 테스트 콘솔</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1a1a1a; --ink2:#666; --line:#e2e2de; --accent:#1b64be;
+          --good:#0a7a1c; --bad:#c62828; --badbg:#fdecec; --goodbg:#e9f6eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#121212; --card:#1c1c1c; --ink:#efefef; --ink2:#9c9c9c; --line:#333; --accent:#6aabf1;
+            --good:#4cc35f; --bad:#f07777; --badbg:#3a1d1d; --goodbg:#17301b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  main { max-width:1080px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  p.sub { color:var(--ink2); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px 16px; }
+  label { display:block; font-size:13px; color:var(--ink2); margin-bottom:4px; }
+  select, input { width:100%; padding:8px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:16px; }
+  button { font:inherit; padding:9px 16px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:wait; }
+  #status { color:var(--ink2); font-size:13px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; }
+  .tile { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .tile .k { font-size:12px; color:var(--ink2); }
+  .tile .v { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .tile.bad { background:var(--badbg); } .tile.bad .v { color:var(--bad); }
+  .tile.good { background:var(--goodbg); } .tile.good .v { color:var(--good); }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  th, td { padding:6px 10px; border-bottom:1px solid var(--line); text-align:right; }
+  th:nth-child(-n+3), td:nth-child(-n+3) { text-align:left; }
+  th { color:var(--ink2); font-weight:500; }
+  td.bad { color:var(--bad); font-weight:650; }
+  .hint { font-size:13px; color:var(--ink2); margin:12px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>수강신청 테스트 콘솔</h1>
+  <p class="sub">조건을 고르고 실행하면 DB를 초기화한 뒤, 서로 다른 학생으로 로그인한 가상 사용자들이 한 강좌에 동시에 신청합니다.</p>
+
+  <section class="card">
+    <h2>실행 조건</h2>
+    <div class="grid">
+      <div><label for="strategy">동시성 제어 방식</label>
+        <select id="strategy">
+          <option value="SELECT_UPDATE">A. SELECT 후 UPDATE (제어 없음)</option>
+          <option value="PESSIMISTIC">B. 비관적 락</option>
+          <option value="OPTIMISTIC">C. 낙관적 락</option>
+          <option value="ATOMIC" selected>D. 원자적 UPDATE</option>
+        </select></div>
+      <div><label for="traffic">트래픽 처리</label>
+        <select id="traffic">
+          <option value="OFF" selected>없음 (동시성 방식만)</option>
+          <option value="LEGACY">기존: DB 중복 확인 SELECT</option>
+          <option value="CAFFEINE">개선: Caffeine 캐시</option>
+        </select></div>
+      <div><label for="was">WAS 인스턴스</label>
+        <select id="was"><option value="3" selected>3대</option><option value="1">1대</option></select></div>
+      <div><label for="users">동시 사용자 수</label><input id="users" type="number" min="1" max="2000" value="500"></div>
+      <div><label for="reqs_per_user">사용자당 요청 횟수</label><input id="reqs_per_user" type="number" min="1" max="50" value="1"></div>
+      <div><label for="mode">사용자별 요청 방식</label>
+        <select id="mode"><option value="seq">순차</option><option value="concurrent" selected>동시</option></select></div>
+      <div><label for="capacity">수강 정원</label><input id="capacity" type="number" min="1" value="100"></div>
+      <div><label for="prefill">미리 채울 인원</label><input id="prefill" type="number" min="0" value="0"></div>
+      <div><label for="late_users">마감 후 추가 신청자</label><input id="late_users" type="number" min="0" max="500" value="0"></div>
+    </div>
+    <div class="row">
+      <button class="primary" id="run">실행</button>
+      <button data-preset="oversell">정원 초과 재현</button>
+      <button data-preset="dup">중복 요청 (기존)</button>
+      <button data-preset="dupImproved">중복 요청 (개선)</button>
+      <button data-preset="closed">마감 강좌 (개선)</button>
+      <span id="status" role="status"></span>
+    </div>
+    <p class="hint">실행할 때마다 수강신청 데이터가 초기화됩니다. 전체 측정(bench.py)이 도는 동안에는 사용하지 마세요.</p>
+  </section>
+
+  <section class="card" id="resultCard" hidden>
+    <h2>최근 실행 결과</h2>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section class="card" id="historyCard" hidden>
+    <h2>실행 이력</h2>
+    <div class="wrap"><table>
+      <thead><tr><th>방식</th><th>트래픽</th><th>조건</th><th>요청</th><th>성공</th><th>거절</th><th>시스템 오류</th>
+        <th>정원 초과</th><th>중복 행</th><th>인원 불일치</th><th>DB 접근 요청</th><th>SQL</th><th>정원 SELECT</th>
+        <th>p95 ms</th><th>p99 ms</th><th>락 대기 ms</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const FIELDS = ["strategy", "traffic", "was", "users", "reqs_per_user", "mode", "capacity", "prefill", "late_users"];
+const PRESETS = {
+  oversell:    { strategy: "SELECT_UPDATE", traffic: "OFF", users: 500, reqs_per_user: 1, mode: "seq", capacity: 100, prefill: 0, late_users: 50 },
+  dup:         { strategy: "SELECT_UPDATE", traffic: "LEGACY", users: 500, reqs_per_user: 10, mode: "concurrent", capacity: 2000, prefill: 0, late_users: 0 },
+  dupImproved: { strategy: "ATOMIC", traffic: "CAFFEINE", users: 500, reqs_per_user: 10, mode: "concurrent", capacity: 2000, prefill: 0, late_users: 0 },
+  closed:      { strategy: "ATOMIC", traffic: "CAFFEINE", users: 500, reqs_per_user: 1, mode: "seq", capacity: 100, prefill: 100, late_users: 0 },
+};
+const LABEL = { SELECT_UPDATE: "A. SELECT 후 UPDATE", PESSIMISTIC: "B. 비관적 락", OPTIMISTIC: "C. 낙관적 락", ATOMIC: "D. 원자적 UPDATE",
+                LEGACY: "기존", CAFFEINE: "Caffeine", OFF: "없음" };
+const fmt = (n) => Number(n).toLocaleString("ko-KR", { maximumFractionDigits: 1 });
+
+document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
+  Object.entries(PRESETS[b.dataset.preset]).forEach(([k, v]) => { $(k).value = v; });
+}));
+
+function tile(label, value, state) {
+  const d = document.createElement("div");
+  d.className = "tile" + (state ? " " + state : "");
+  const k = document.createElement("div"); k.className = "k"; k.textContent = label;
+  const v = document.createElement("div"); v.className = "v"; v.textContent = value;
+  d.append(k, v);
+  return d;
+}
+
+function render(r) {
+  const flag = (n) => (Number(n) > 0 ? "bad" : "good");
+  $("tiles").replaceChildren(
+    tile("전체 요청", fmt(r.http_requests)),
+    tile("성공", fmt(r.res_SUCCESS)),
+    tile("비즈니스 거절", fmt(r.business_rejects)),
+    tile("시스템 오류", fmt(r.system_errors), flag(r.system_errors)),
+    tile("정원 초과 행", fmt(r.oversold_rows), flag(r.oversold_rows)),
+    tile("중복 수강신청 행", fmt(r.duplicate_rows), flag(r.duplicate_rows)),
+    tile("신청 인원 불일치", fmt(r.count_mismatch_total), flag(r.count_mismatch_total)),
+    tile("DB 접근 요청", fmt(r.db_access_requests)),
+    tile("SQL 실행 횟수", fmt(r.sql_total)),
+    tile("정원 확인 SELECT", fmt(r.capacity_selects)),
+    tile("캐시가 막은 중복", fmt(r.cache_blocked_duplicates)),
+    tile("p95 응답시간 (ms)", fmt(r.lat_p95_ms)),
+    tile("p99 응답시간 (ms)", fmt(r.lat_p99_ms)),
+    tile("락 대기 합 (ms)", fmt(r.db_lock_wait_total_ms)),
+    tile("낙관적 락 충돌", fmt(r.optimistic_conflicts)),
+    tile("DB 등록 행 / 정원", fmt(r.db_enrollment_rows) + " / " + fmt(r.capacity)),
+  );
+  $("resultCard").hidden = false;
+
+  const tr = document.createElement("tr");
+  const cells = [
+    [LABEL[r.strategy]], [LABEL[r.traffic]],
+    [`WAS ${r.was} · ${r.users}명 × ${r.reqs_per_user}회 ${r.mode === "seq" ? "순차" : "동시"} · 정원 ${r.capacity}`],
+    [fmt(r.http_requests)], [fmt(r.res_SUCCESS)], [fmt(r.business_rejects)],
+    [fmt(r.system_errors), r.system_errors > 0], [fmt(r.oversold_rows), r.oversold_rows > 0],
+    [fmt(r.duplicate_rows), r.duplicate_rows > 0], [fmt(r.count_mismatch_total), r.count_mismatch_total > 0],
+    [fmt(r.db_access_requests)], [fmt(r.sql_total)], [fmt(r.capacity_selects)],
+    [fmt(r.lat_p95_ms)], [fmt(r.lat_p99_ms)], [fmt(r.db_lock_wait_total_ms)],
+  ];
+  cells.forEach(([text, bad]) => {
+    const td = document.createElement("td");
+    td.textContent = text;
+    if (bad) td.className = "bad";
+    tr.append(td);
+  });
+  $("history").prepend(tr);
+  $("historyCard").hidden = false;
+}
+
+$("run").addEventListener("click", async () => {
+  const body = {};
+  FIELDS.forEach((f) => { body[f] = $(f).value; });
+  $("run").disabled = true;
+  $("status").textContent = "실행 중…";
+  const started = Date.now();
+  try {
+    const res = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    render(data);
+    $("status").textContent = `완료 (${((Date.now() - started) / 1000).toFixed(1)}초)`;
+  } catch (e) {
+    $("status").textContent = "실패: " + e.message;
+  } finally {
+    $("run").disabled = false;
+  }
+});
+</script>
+</body>
+</html>

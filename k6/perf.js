@@ -1,0 +1,43 @@
+// 지속 부하 성능 테스트 (closed model: 고정 VU 가 응답을 받는 즉시 다음 요청을 보낸다).
+//
+// 정원 마감 뒤의 빠른 거절 응답이 TPS 를 부풀리지 않도록 정원이 사실상 무한인 강좌 COURSES 개에 분산하며,
+// 각 VU 는 한 학생으로 COURSES 개 강좌를 한 번씩 신청한 뒤 새 학생으로 다시 로그인한다.
+// 따라서 모든 수강신청 요청은 (학생, 강좌) 조합이 유일하고 정상 처리되면 SUCCESS 여야 한다.
+// 로그인은 DB 를 사용하지 않으며 응답시간 지표(enroll_duration)에서 제외된다.
+import http from 'k6/http';
+import exec from 'k6/execution';
+import { login, enrollUrl, record, TREND_STATS, summaryTo } from './common.js';
+
+const VUS = parseInt(__ENV.VUS || '100');
+const DURATION = __ENV.DURATION || '30s';
+const COURSES = parseInt(__ENV.COURSES || '20');
+const COURSE_BASE = parseInt(__ENV.COURSE_BASE || '101');
+const ID_OFFSET = parseInt(__ENV.ID_OFFSET || '1000000');
+
+export const options = {
+    scenarios: {
+        sustained: { executor: 'constant-vus', vus: VUS, duration: DURATION, gracefulStop: '30s' },
+    },
+    noCookiesReset: true,   // 반복(iteration) 사이에 세션 쿠키 유지
+    summaryTrendStats: TREND_STATS,
+};
+
+let generation = 0;
+let idx = COURSES;   // 첫 반복에서 로그인하도록
+
+export default function () {
+    const vu = exec.vu.idInTest;
+    if (idx >= COURSES) {
+        generation++;
+        idx = 0;
+        if (!login(ID_OFFSET + vu * 10000 + generation)) {
+            idx = COURSES;
+            return;
+        }
+    }
+    const courseId = COURSE_BASE + ((vu + idx) % COURSES);
+    idx++;
+    record(http.post(enrollUrl(courseId), null));
+}
+
+export const handleSummary = summaryTo(__ENV.OUT || '/results/tmp/perf.json');

@@ -1,0 +1,11 @@
+-- id 1        : 버스트 테스트(시나리오 A/B, 정원 초과 방지) 대상 강좌. 정원은 실행마다 재설정한다.
+-- id 101~120  : 지속 부하 성능 테스트용 강좌. 정원 마감이 일어나지 않도록 충분히 크게 둔다.
+INSERT INTO course (id, name, capacity) VALUES (1, 'burst-target', 100)
+    ON DUPLICATE KEY UPDATE name = VALUES(name);
+INSERT INTO course (id, name, capacity)
+SELECT 100 + n, CONCAT('perf-', n), 100000000
+FROM (SELECT 1 n UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7
+      UNION SELECT 8 UNION SELECT 9 UNION SELECT 10 UNION SELECT 11 UNION SELECT 12 UNION SELECT 13
+      UNION SELECT 14 UNION SELECT 15 UNION SELECT 16 UNION SELECT 17 UNION SELECT 18 UNION SELECT 19
+      UNION SELECT 20) t
+    ON DUPLICATE KEY UPDATE name = VALUES(name);
