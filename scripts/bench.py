@@ -55,6 +55,24 @@ FILLER_ID_BASE = 9_000_000
 USER_PARALLELISM = int(os.environ.get("K6_USER_PARALLELISM", "8"))
 REPS = int(os.environ.get("REPS", "5"))
 
+# 부하 발생기의 임시 포트 고갈 방지.
+# 닫힌 연결의 포트는 TIME_WAIT(60초) 동안 재사용되지 않으므로, 버스트 실행이 연달아 수천 개씩 연결을 열면
+# k6 컨테이너의 임시 포트(기본 32768~60999, 약 28,000개)가 바닥나 요청이 서버에 닿기 전에 실패한다.
+# 최근 PORT_WINDOW_S 초 동안 연 연결 수를 추적해 예산을 넘기 전에 기다린다.
+PORT_BUDGET = int(os.environ.get("K6_PORT_BUDGET", "18000"))
+PORT_WINDOW_S = 65
+_recent_conns = []   # (시각, 연결 수)
+
+
+def reserve_connections(n):
+    while True:
+        now = time.time()
+        _recent_conns[:] = [(t, c) for t, c in _recent_conns if now - t < PORT_WINDOW_S]
+        if not _recent_conns or sum(c for _, c in _recent_conns) + n <= PORT_BUDGET:
+            _recent_conns.append((now, n))
+            return
+        time.sleep(1)
+
 
 # ---------------------------------------------------------------- 인프라 접근
 
@@ -304,7 +322,9 @@ class Results:
 
 def burst_once(key, capacity, prefill=0, late_users=0):
     """버스트 1회 실행. key: suite 식별 컬럼(was, strategy, traffic, users, reqs_per_user, mode 포함)."""
+    conns = key["users"] * (min(USER_PARALLELISM, key["reqs_per_user"]) if key["mode"] == "concurrent" else 1)
     for attempt in range(3):
+        reserve_connections(conns)
         reset_db(capacity, prefill)
         set_config(key["strategy"], key["traffic"])
         env = {
@@ -316,9 +336,12 @@ def burst_once(key, capacity, prefill=0, late_users=0):
         k6 = run_k6("burst.js", env, "burst")
         after = snapshot()
         late_starts = int(k6_metric(k6, "late_starts", "count"))
-        if late_starts == 0:
+        # 유효성: 모든 VU 가 시작 시각 전에 준비됐고, 로그인 실패나 서버에 닿지 못한 요청(OTHER)이 없어야 한다.
+        invalid = late_starts + int(k6_metric(k6, "login_fail", "count")) + int(k6_metric(k6, "res_OTHER", "count"))
+        if invalid == 0:
             break
-        print(f"    retry: {late_starts} VUs missed the start barrier", flush=True)
+        print(f"    retry: invalid run (late_starts/login_fail/unreached requests = {invalid})", flush=True)
+        time.sleep(PORT_WINDOW_S)
     burst_s = k6_metric(k6, "finish_offset_ms", "max") / 1000.0
     row = dict(key)
     row.update({"capacity": capacity, "prefilled": prefill, "late_starts": late_starts,
@@ -327,6 +350,7 @@ def burst_once(key, capacity, prefill=0, late_users=0):
     # 정원 마감 이후 추가 요청: 버스트가 끝난 뒤 다른 학생들이 한 번씩 더 신청한다.
     row["late_requests"] = row["late_success"] = 0
     if late_users:
+        reserve_connections(late_users)
         k6_late = run_k6("burst.js", {**env, "USERS": late_users, "REQS": 1, "MODE": "seq",
                                       "ID_OFFSET": 500_000, "LEAD_MS": 1500}, "late")
         row["late_requests"] = sum(int(k6_metric(k6_late, f"res_{c}", "count")) for c in RESULT_CODES)
