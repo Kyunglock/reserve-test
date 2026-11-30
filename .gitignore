@@ -2,3 +2,4 @@ app/target/
 results/tmp/
 __pycache__/
 *.pyc
+results/bench.log
