@@ -68,7 +68,7 @@ k6 ──► HAProxy ──┬─► WAS1 ─┐
 
 ### 전체 자동 실행
 
-빌드, 기동, 환경 기록, 예열, 전체 측정, 집계와 그래프 생성을 한 번에 수행합니다. 이 저장소의 측정 환경에서는 2시간 넘게 걸렸습니다.
+빌드, 기동, 환경 기록, 예열, 전체 측정, 집계와 그래프 생성을 한 번에 수행합니다. 이 저장소의 측정 환경에서는 약 2시간 걸렸습니다.
 
 ```bash
 scripts/run-all.sh
@@ -113,6 +113,7 @@ python3 scripts/analyze.py
 | `REPS` | 조건별 반복 횟수 | 5 |
 | `PERF_VUS` / `PERF_DURATION` | 지속 부하의 가상 사용자 수 / 시간(초) | 100 / 20 |
 | `K6_USER_PARALLELISM` | 동시 요청 모드에서 사용자 1명이 동시에 여는 요청 수 상한 | 8 |
+| `K6_PORT_BUDGET` | 65초 동안 부하 발생기가 새로 여는 연결 수 상한(임시 포트 고갈 방지) | 18000 |
 
 ### 스위트
 
@@ -125,6 +126,21 @@ python3 scripts/analyze.py
 | `perf_hot` | 지속 부하, 정원이 충분한 강좌 1개에 집중 | 방식 4종 × WAS 1/3대 |
 | `traffic_a` | 시나리오 A: 동일 사용자 중복 요청 | 4개 조합 × 100/500/1,000명 × 1/5/10/20회 × 순차/동시 |
 | `traffic_b` | 시나리오 B: 이미 마감된 강좌(100/100)에 집중 요청 | 4개 조합 × 100/500/1,000명 × 중복 없음/포함 |
+
+### 브라우저 테스트 콘솔
+
+조건을 골라 버스트 테스트 1회를 실행하고 결과를 바로 보는 페이지입니다. 스택이 떠 있는 상태에서 실행합니다.
+
+```bash
+python3 scripts/console.py
+```
+
+`http://127.0.0.1:8000`을 엽니다. 포트는 `CONSOLE_PORT`로 바꿀 수 있습니다.
+
+![테스트 콘솔](docs/console.png)
+
+- 실행할 때마다 수강신청 데이터를 초기화합니다. 전체 측정(`bench.py`)이 도는 동안에는 사용하지 마세요.
+- 무거운 조건을 연달아 실행하면 부하 발생기의 임시 포트 예산 때문에 다음 실행이 잠시 대기할 수 있습니다.
 
 ### 수동으로 요청 보내기
 
@@ -160,6 +176,7 @@ docker compose exec -T mysql mysql -uenroll -penroll enroll < db/verify.sql
 | `results/summary/<suite>_summary.csv` | 조건별 중앙값·표준편차·최솟값·최댓값 |
 | `results/summary/traffic_{a,b}_reduction.csv` | 기존 대비 DB 접근 요청 수·SQL 실행 횟수·정원 확인 SELECT 감소율 |
 | `results/graphs/*.png` | 비교 그래프 |
+| `results/invalidated/` | 부하 발생기 문제로 무효 처리하고 재측정한 실행의 원본(보고서 8장 참고) |
 | `results/environment.txt` | 측정 환경의 하드웨어·소프트웨어 버전과 설정 |
 | `docs/REPORT.md` | 의사결정과 결과 분석 보고서 |
 
