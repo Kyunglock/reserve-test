@@ -23,7 +23,7 @@ SUMMARY = os.path.join(ROOT, "results", "summary" + SUFFIX)
 GRAPHS = os.path.join(ROOT, "results", "graphs" + SUFFIX)
 
 KEYS = ["suite", "was", "config", "strategy", "traffic", "users", "reqs_per_user", "mode",
-        "capacity", "prefilled", "vus", "duration_s", "courses"]
+        "capacity", "prefilled", "vus", "duration_s", "courses", "target_rps", "target_requests"]
 SKIP = {"rep", "ts"}
 
 # 계열 색: 고정 순서로 배정 (계열이 바뀌어도 색이 따라가도록 이름에 묶는다)
@@ -336,7 +336,8 @@ def main():
     os.makedirs(SUMMARY, exist_ok=True)
     os.makedirs(GRAPHS, exist_ok=True)
     summaries = {}
-    for suite in ("traffic_a", "traffic_b", "oversell", "dup_strategy", "perf", "perf_hot", "perf_closed"):
+    for suite in ("traffic_a", "traffic_b", "oversell", "dup_strategy", "perf", "perf_hot", "perf_closed",
+                  "rate", "rate_hot"):
         summaries[suite] = summarize(load(suite))
         write_summary(suite, summaries[suite])
     write_reduction("traffic_a", summaries["traffic_a"])
