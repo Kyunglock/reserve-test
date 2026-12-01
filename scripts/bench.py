@@ -360,19 +360,28 @@ def burst_once(key, capacity, prefill=0, late_users=0):
     return row
 
 
-def perf_once(key, vus, duration_s, courses, closed=False):
-    """지속 부하 1회. closed=True 면 대상 강좌를 100/100 으로 채워 두고 그 강좌에만 요청한다."""
+def perf_once(key, vus, duration_s, courses, closed=False, rate=0):
+    """지속 부하 1회. closed=True 면 대상 강좌를 100/100 으로 채워 두고 그 강좌에만 요청한다.
+    rate > 0 이면 고정 VU 대신 초당 rate 건의 고정 도착률로 부하를 건다(vus 는 VU 상한)."""
     reset_db(capacity=100, prefill=100 if closed else 0)
     set_config(key["strategy"], key["traffic"])
     env = {"BASE_URL": LB_INTERNAL[key["was"]], "VUS": vus, "DURATION": f"{duration_s}s", "COURSES": courses}
     if closed:
         env["FIXED_COURSE"] = BURST_COURSE
+    if rate:
+        env.update({"RATE": rate, "MAX_VUS": vus})
+        reserve_connections(vus)
     before = snapshot()
     k6 = run_k6("perf.js", env, "perf")
     after = snapshot()
     row = dict(key)
     row.update({"vus": vus, "duration_s": duration_s, "courses": courses,
                 "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    if rate:
+        # 투입 구간(duration_s) 동안 보내려던 요청 수 대비 실제로 보낸 수와 그 구간 안에 성공한 비율을 본다.
+        row.update({"target_rps": rate, "target_requests": rate * duration_s,
+                    "dropped_iterations": int(k6_metric(k6, "dropped_iterations", "count")),
+                    "vus_peak": int(k6_metric(k6, "vus_max", "max"))})
     row.update(collect(before, after, k6, k6["state"]["testRunDurationMs"] / 1000.0))
     row.update(verify_db())
     return row
@@ -474,6 +483,25 @@ def _suite_perf(suite, courses):
     run_cells(suite, PERF_KEYS, cells, lambda k: perf_once(k, vus, duration, courses))
 
 
+def _suite_rate(suite, courses):
+    rate = int(os.environ.get("RATE_RPS", "1000"))
+    max_vus = int(os.environ.get("RATE_MAX_VUS", "2000"))
+    duration = int(os.environ.get("PERF_DURATION", "20"))
+    cells = [dict(was=was, config=s.lower(), strategy=s, traffic="OFF")
+             for was in (1, 3) for s in STRATEGIES]
+    run_cells(suite, PERF_KEYS, cells, lambda k: perf_once(k, max_vus, duration, courses, rate=rate))
+
+
+def suite_rate():
+    """고정 도착률(기본 1,000 RPS): 정원이 충분한 강좌 20개에 분산."""
+    _suite_rate("rate", 20)
+
+
+def suite_rate_hot():
+    """고정 도착률(기본 1,000 RPS): 정원이 충분한 강좌 1개에 집중."""
+    _suite_rate("rate_hot", 1)
+
+
 def suite_perf():
     """지속 부하: 정원이 충분한 강좌 20개에 분산. 모든 요청이 성공 가능."""
     _suite_perf("perf", 20)
@@ -548,6 +576,8 @@ SUITES = {
     "perf": suite_perf,
     "perf_hot": suite_perf_hot,
     "perf_closed": suite_perf_closed,
+    "rate": suite_rate,
+    "rate_hot": suite_rate_hot,
     "traffic_b": suite_traffic_b,
     "traffic_a": suite_traffic_a,
 }
@@ -555,7 +585,7 @@ SUITES = {
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("suites", nargs="*", default=list(SUITES), help=f"실행할 스위트: {', '.join(SUITES)}")
+    ap.add_argument("suites", nargs="*", default=[s for s in SUITES if not s.startswith("rate")], help=f"실행할 스위트: {', '.join(SUITES)}")
     ap.add_argument("--no-warmup", action="store_true", help="예열 생략")
     args = ap.parse_args()
     for s in args.suites:

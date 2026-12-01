@@ -13,12 +13,19 @@ const DURATION = __ENV.DURATION || '30s';
 const COURSES = parseInt(__ENV.COURSES || '20');
 const COURSE_BASE = parseInt(__ENV.COURSE_BASE || '101');
 const ID_OFFSET = parseInt(__ENV.ID_OFFSET || '1000000');
+// RATE 를 지정하면 고정 도착률(open model)로 초당 RATE 건의 수강신청을 서버 응답 속도와 무관하게 투입한다.
+// 서버가 따라오지 못하면 VU 가 MAX_VUS 까지 늘어난 뒤 dropped_iterations(보내지 못한 요청)가 발생한다.
+const RATE = parseInt(__ENV.RATE || '0');
+const MAX_VUS = parseInt(__ENV.MAX_VUS || '2000');
 // 지정하면 각 VU 가 한 번만 로그인한 뒤 이 강좌 하나에만 계속 요청한다(마감 강좌 지속 부하).
 const FIXED_COURSE = __ENV.FIXED_COURSE || '';
 
 export const options = {
     scenarios: {
-        sustained: { executor: 'constant-vus', vus: VUS, duration: DURATION, gracefulStop: '30s' },
+        sustained: RATE > 0
+            ? { executor: 'constant-arrival-rate', rate: RATE, timeUnit: '1s', duration: DURATION,
+                preAllocatedVUs: Math.min(MAX_VUS, 500), maxVUs: MAX_VUS, gracefulStop: '30s' }
+            : { executor: 'constant-vus', vus: VUS, duration: DURATION, gracefulStop: '30s' },
     },
     noCookiesReset: true,   // 반복(iteration) 사이에 세션 쿠키 유지
     summaryTrendStats: TREND_STATS,
