@@ -115,6 +115,24 @@ python3 scripts/analyze.py
 | `K6_USER_PARALLELISM` | 동시 요청 모드에서 사용자 1명이 동시에 여는 요청 수 상한 | 8 |
 | `K6_PORT_BUDGET` | 65초 동안 부하 발생기가 새로 여는 연결 수 상한(임시 포트 고갈 방지) | 18000 |
 
+### 설정을 바꿔 다시 측정하기
+
+풀 크기 같은 기동 설정을 바꿔 측정할 때는 결과가 섞이지 않도록 `RESULTS_SUFFIX`를 지정합니다. 아래는 WAS당 풀 20으로 측정하는 예입니다.
+
+```bash
+HIKARI_MAX_POOL=20 HIKARI_MIN_IDLE=20 docker compose up -d
+```
+
+```bash
+RESULTS_SUFFIX=_pool20 python3 scripts/bench.py oversell dup_strategy perf perf_hot perf_closed
+```
+
+```bash
+RESULTS_SUFFIX=_pool20 python3 scripts/analyze.py
+```
+
+WAS 전체 합계로 풀 크기를 고정하려면 `scripts/run-pool-total.sh`를 씁니다(기본 합계 20, WAS 3대 구성은 7/7/6으로 분배). 이 스크립트로 측정한 결과는 저장소에 포함되어 있지 않습니다.
+
 ### 스위트
 
 | 스위트 | 내용 | 조건 |
@@ -124,6 +142,7 @@ python3 scripts/analyze.py
 | `dup_strategy` | 동일 사용자 중복 신청(캐시 없이 방식별) | 방식 4종, 100명 × 10회 동시 |
 | `perf` | 지속 부하, 정원이 충분한 강좌 20개 | 방식 4종 × WAS 1/3대 |
 | `perf_hot` | 지속 부하, 정원이 충분한 강좌 1개에 집중 | 방식 4종 × WAS 1/3대 |
+| `perf_closed` | 지속 부하, 이미 마감된 강좌 1개에 집중(마감 캐시 효과) | 4개 조합, WAS 3대 |
 | `traffic_a` | 시나리오 A: 동일 사용자 중복 요청 | 4개 조합 × 100/500/1,000명 × 1/5/10/20회 × 순차/동시 |
 | `traffic_b` | 시나리오 B: 이미 마감된 강좌(100/100)에 집중 요청 | 4개 조합 × 100/500/1,000명 × 중복 없음/포함 |
 
@@ -176,6 +195,7 @@ docker compose exec -T mysql mysql -uenroll -penroll enroll < db/verify.sql
 | `results/summary/<suite>_summary.csv` | 조건별 중앙값·표준편차·최솟값·최댓값 |
 | `results/summary/traffic_{a,b}_reduction.csv` | 기존 대비 DB 접근 요청 수·SQL 실행 횟수·정원 확인 SELECT 감소율 |
 | `results/graphs/*.png` | 비교 그래프 |
+| `results/raw_pool20/`, `summary_pool20/`, `graphs_pool20/` | 풀 크기를 WAS당 20으로 줄여 다시 측정한 결과(보고서 11.2절) |
 | `results/invalidated/` | 부하 발생기 문제로 무효 처리하고 재측정한 실행의 원본(보고서 8장 참고) |
 | `results/environment.txt` | 측정 환경의 하드웨어·소프트웨어 버전과 설정 |
 | `docs/REPORT.md` | 의사결정과 결과 분석 보고서 |
