@@ -360,12 +360,15 @@ def burst_once(key, capacity, prefill=0, late_users=0):
     return row
 
 
-def perf_once(key, vus, duration_s, courses, closed=False, rate=0):
+def perf_once(key, vus, duration_s, courses, closed=False, rate=0, limited_capacity=0):
     """지속 부하 1회. closed=True 면 대상 강좌를 100/100 으로 채워 두고 그 강좌에만 요청한다.
-    rate > 0 이면 고정 VU 대신 초당 rate 건의 고정 도착률로 부하를 건다(vus 는 VU 상한)."""
-    reset_db(capacity=100, prefill=100 if closed else 0)
+    rate > 0 이면 고정 VU 대신 초당 rate 건의 고정 도착률로 부하를 건다(vus 는 VU 상한).
+    limited_capacity > 0 이면 정원이 그 값인 강좌 1개에 매 요청마다 다른 학생이 신청한다(부하 도중 마감)."""
+    reset_db(capacity=limited_capacity or 100, prefill=100 if closed else 0)
     set_config(key["strategy"], key["traffic"])
     env = {"BASE_URL": LB_INTERNAL[key["was"]], "VUS": vus, "DURATION": f"{duration_s}s", "COURSES": courses}
+    if limited_capacity:
+        env.update({"COURSES": 1, "COURSE_BASE": BURST_COURSE})
     if closed:
         env["FIXED_COURSE"] = BURST_COURSE
     if rate:
@@ -377,6 +380,8 @@ def perf_once(key, vus, duration_s, courses, closed=False, rate=0):
     row = dict(key)
     row.update({"vus": vus, "duration_s": duration_s, "courses": courses,
                 "ts": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    if limited_capacity:
+        row["capacity"] = limited_capacity
     if rate:
         # 투입 구간(duration_s) 동안 보내려던 요청 수 대비 실제로 보낸 수와 그 구간 안에 성공한 비율을 본다.
         row.update({"target_rps": rate, "target_requests": rate * duration_s,
@@ -569,7 +574,30 @@ def suite_perf_closed():
     run_cells("perf_closed", PERF_KEYS, cells, lambda k: perf_once(k, vus, duration, 1, closed=True))
 
 
+CAP50_STRATEGIES = ("PESSIMISTIC", "ATOMIC")
+
+
+def suite_cap50_burst():
+    """정원 50 + 마감 캐시(CAFFEINE): 비관적 락 vs 원자적 UPDATE. N명이 1회씩 동시 신청 후 50명이 추가 신청."""
+    cells = [dict(was=was, config=s.lower(), strategy=s, traffic="CAFFEINE", users=users, reqs_per_user=1, mode="seq")
+             for was in (1, 3) for users in (100, 500, 1000) for s in CAP50_STRATEGIES]
+    run_cells("cap50_burst", BURST_KEYS, cells, lambda k: burst_once(k, capacity=50, late_users=50))
+
+
+def suite_cap50_rate():
+    """정원 50 + 마감 캐시(CAFFEINE): 비관적 락 vs 원자적 UPDATE. 고정 도착률(기본 1,000 RPS)로 매번 다른 학생이 신청."""
+    rate = int(os.environ.get("RATE_RPS", "1000"))
+    max_vus = int(os.environ.get("RATE_MAX_VUS", "2000"))
+    duration = int(os.environ.get("PERF_DURATION", "20"))
+    cells = [dict(was=was, config=s.lower(), strategy=s, traffic="CAFFEINE")
+             for was in (1, 3) for s in CAP50_STRATEGIES]
+    run_cells("cap50_rate", PERF_KEYS, cells,
+              lambda k: perf_once(k, max_vus, duration, 1, rate=rate, limited_capacity=50))
+
+
 SUITES = {
+    "cap50_burst": suite_cap50_burst,
+    "cap50_rate": suite_cap50_rate,
     "rollback": suite_rollback,
     "oversell": suite_oversell,
     "dup_strategy": suite_dup_strategy,
@@ -585,7 +613,7 @@ SUITES = {
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("suites", nargs="*", default=[s for s in SUITES if not s.startswith("rate")], help=f"실행할 스위트: {', '.join(SUITES)}")
+    ap.add_argument("suites", nargs="*", default=[s for s in SUITES if not s.startswith(("rate", "cap50"))], help=f"실행할 스위트: {', '.join(SUITES)}")
     ap.add_argument("--no-warmup", action="store_true", help="예열 생략")
     args = ap.parse_args()
     for s in args.suites:

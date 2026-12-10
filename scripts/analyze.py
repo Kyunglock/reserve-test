@@ -337,7 +337,7 @@ def main():
     os.makedirs(GRAPHS, exist_ok=True)
     summaries = {}
     for suite in ("traffic_a", "traffic_b", "oversell", "dup_strategy", "perf", "perf_hot", "perf_closed",
-                  "rate", "rate_hot"):
+                  "rate", "rate_hot", "cap50_burst", "cap50_rate"):
         summaries[suite] = summarize(load(suite))
         write_summary(suite, summaries[suite])
     write_reduction("traffic_a", summaries["traffic_a"])
