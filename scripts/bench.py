@@ -445,6 +445,12 @@ def suite_traffic_a():
                 for traffic, strategy, label in TRAFFIC_CONFIGS:
                     cells.append(dict(was=3, config=label, strategy=strategy, traffic=traffic,
                                       users=users, reqs_per_user=reqs, mode=mode))
+    # TRAFFIC_A_USERS / TRAFFIC_A_CONFIGS / TRAFFIC_A_MODES: 쉼표로 구분해 일부 조건만 실행한다(reqs=1 은 항상 포함).
+    for env_key, col in (("TRAFFIC_A_USERS", "users"), ("TRAFFIC_A_CONFIGS", "config"), ("TRAFFIC_A_MODES", "mode")):
+        only = os.environ.get(env_key)
+        if only:
+            cells = [c for c in cells if str(c[col]) in only.split(",")
+                     or (col == "mode" and c["reqs_per_user"] == 1)]
     run_cells("traffic_a", BURST_KEYS, cells, lambda k: burst_once(k, capacity=2000))
 
 
