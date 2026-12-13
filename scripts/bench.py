@@ -590,6 +590,17 @@ def suite_traffic_cap50():
     run_cells("traffic_cap50", BURST_KEYS, cells, lambda k: burst_once(k, capacity=50))
 
 
+def suite_traffic_cap50_rate():
+    """정원 50 강좌에 고정 도착률(기본 1,000 RPS)로 매번 다른 학생이 신청. 기존(legacy) vs 개선(improved)."""
+    rate = int(os.environ.get("RATE_RPS", "1000"))
+    max_vus = int(os.environ.get("RATE_MAX_VUS", "2000"))
+    duration = int(os.environ.get("PERF_DURATION", "20"))
+    cells = [dict(was=3, config=label, strategy=strategy, traffic=traffic)
+             for traffic, strategy, label in TRAFFIC_CONFIGS if label in ("legacy", "improved")]
+    run_cells("traffic_cap50_rate", PERF_KEYS, cells,
+              lambda k: perf_once(k, max_vus, duration, 1, rate=rate, limited_capacity=50))
+
+
 CAP50_STRATEGIES = ("PESSIMISTIC", "ATOMIC")
 
 
@@ -613,6 +624,7 @@ def suite_cap50_rate():
 
 SUITES = {
     "traffic_cap50": suite_traffic_cap50,
+    "traffic_cap50_rate": suite_traffic_cap50_rate,
     "cap50_burst": suite_cap50_burst,
     "cap50_rate": suite_cap50_rate,
     "rollback": suite_rollback,
