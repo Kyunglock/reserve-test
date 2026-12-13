@@ -580,6 +580,16 @@ def suite_perf_closed():
     run_cells("perf_closed", PERF_KEYS, cells, lambda k: perf_once(k, vus, duration, 1, closed=True))
 
 
+def suite_traffic_cap50():
+    """정원 50 강좌에 1,000명이 1인당 1·5·10·20건씩 동시 요청. 기존(legacy) vs 개선(improved).
+    중복 요청 차단과 마감 캐시가 함께 작동하는 조건이다."""
+    cells = [dict(was=3, config=label, strategy=strategy, traffic=traffic, users=1000, reqs_per_user=reqs,
+                  mode="seq" if reqs == 1 else "concurrent")
+             for reqs in (1, 5, 10, 20)
+             for traffic, strategy, label in TRAFFIC_CONFIGS if label in ("legacy", "improved")]
+    run_cells("traffic_cap50", BURST_KEYS, cells, lambda k: burst_once(k, capacity=50))
+
+
 CAP50_STRATEGIES = ("PESSIMISTIC", "ATOMIC")
 
 
@@ -602,6 +612,7 @@ def suite_cap50_rate():
 
 
 SUITES = {
+    "traffic_cap50": suite_traffic_cap50,
     "cap50_burst": suite_cap50_burst,
     "cap50_rate": suite_cap50_rate,
     "rollback": suite_rollback,
@@ -619,7 +630,7 @@ SUITES = {
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("suites", nargs="*", default=[s for s in SUITES if not s.startswith(("rate", "cap50"))], help=f"실행할 스위트: {', '.join(SUITES)}")
+    ap.add_argument("suites", nargs="*", default=[s for s in SUITES if not s.startswith(("rate", "cap50", "traffic_cap50"))], help=f"실행할 스위트: {', '.join(SUITES)}")
     ap.add_argument("--no-warmup", action="store_true", help="예열 생략")
     args = ap.parse_args()
     for s in args.suites:
