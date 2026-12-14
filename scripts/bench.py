@@ -583,11 +583,14 @@ def suite_perf_closed():
 def suite_traffic_cap50():
     """정원 50 강좌에 1,000명이 1인당 1·5·10·20건씩 동시 요청. 기존(legacy) vs 개선(improved).
     중복 요청 차단과 마감 캐시가 함께 작동하는 조건이다."""
+    # TRAFFIC_CAP_CAPACITY: 정원(기본 50), TRAFFIC_CAP_REQS: 1인당 요청 수 목록(기본 1,5,10,20)
+    capacity = int(os.environ.get("TRAFFIC_CAP_CAPACITY", "50"))
+    reqs_list = [int(x) for x in os.environ.get("TRAFFIC_CAP_REQS", "1,5,10,20").split(",")]
     cells = [dict(was=3, config=label, strategy=strategy, traffic=traffic, users=1000, reqs_per_user=reqs,
                   mode="seq" if reqs == 1 else "concurrent")
-             for reqs in (1, 5, 10, 20)
+             for reqs in reqs_list
              for traffic, strategy, label in TRAFFIC_CONFIGS if label in ("legacy", "improved")]
-    run_cells("traffic_cap50", BURST_KEYS, cells, lambda k: burst_once(k, capacity=50))
+    run_cells("traffic_cap50", BURST_KEYS, cells, lambda k: burst_once(k, capacity=capacity))
 
 
 def suite_traffic_cap50_rate():
